@@ -1,0 +1,4 @@
+# Optional video decoder backend (bundles a static ffmpeg binary, no system PATH needed).
+# Used for video first-frame thumbnails and video resolution metadata when system ffmpeg is absent.
+# Pillow is already bundled with ComfyUI and does not need to be listed here.
+imageio-ffmpeg>=0.4.9
