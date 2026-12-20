@@ -131,3 +131,8 @@ ComfyUI/
 - Deleting a run, running age/failed cleanup, or clearing all history precisely deletes the matching JSON snapshot and all cached thumbnail sizes (strict regex matching prevents prefix collisions).
 - Switching storage paths with migration checked copies both `records/` and `thumbnails/`.
 - Compatibility: Python `3.10–3.13+`, Windows / Linux / macOS, ComfyUI classic & modern 1.x frontends.
+- ## License
+
+Copyright (C) 2026 Peace286
+
+This project is licensed under the GNU General Public License v3.0 — see the [LICENSE](LICENSE) file for details.
