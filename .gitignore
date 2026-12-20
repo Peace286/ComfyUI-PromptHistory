@@ -179,3 +179,21 @@ cython_debug/
 #  refer to https://docs.cursor.com/context/ignore-files
 .cursorignore
 .cursorindexingignore
+# Python
+__pycache__/
+*.py[cod]
+*.so
+
+# ComfyUI-PromptHistory local data & config
+data/
+thumbnails/
+config.json
+*.db
+*.db-wal
+*.db-shm
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
