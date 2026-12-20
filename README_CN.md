@@ -131,3 +131,8 @@ ComfyUI/
 - 单条删除、按时间/失败清理、清空历史时，对应 JSON 快照与所有尺寸的缩略图缓存会**精确同步删除**（正则严格匹配防前缀误删）。
 - 切换存储路径并勾选迁移时，`records/` 与 `thumbnails/` 会一并复制。
 - 兼容范围：Python `3.10–3.13+`，Windows / Linux / macOS，ComfyUI 经典与现代 1.x 前端。
+- ## License
+
+Copyright (C) 2026 Peace286
+
+This project is licensed under the GNU General Public License v3.0 — see the [LICENSE](LICENSE) file for details.
