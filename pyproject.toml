@@ -1,5 +1,5 @@
 [project]
-name = "peace-comfyui-prompthistory"
+name = "peace286-comfyui-prompthistory"
 description = "Persistent ComfyUI run history (SQLite + JSON): records seeds, prompts, notes, node params, outputs & workflows with search, diff, 6-language UI, and one-click restore."
 version = "1.17.5"
 license = { file = "LICENSE" }
