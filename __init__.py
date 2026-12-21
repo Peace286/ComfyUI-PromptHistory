@@ -42,7 +42,7 @@ extract_prompts_and_params = _ph_parser.extract_prompts_and_params
 extract_workflow_name = _ph_parser.extract_workflow_name
 sanitize_filename_part = _ph_parser.sanitize_filename_part
 
-__version__ = "1.18.0"
+__version__ = "1.18.5"
 
 NODE_CLASS_MAPPINGS: dict[str, Any] = {}
 NODE_DISPLAY_NAME_MAPPINGS: dict[str, str] = {}
@@ -439,72 +439,99 @@ def _register_routes(prompt_server: Any) -> None:
 
     @routes.get("/prompt_history/list_dirs")
     async def list_dirs(request: web.Request) -> web.Response:
-        raw_path = (request.query.get("path") or "").strip()
         quick_paths = []
-        default_dir = os.path.dirname(_get_default_db_path())
-        if default_dir:
-            quick_paths.append({"label": "default", "path": default_dir})
-        cur_data_dir = os.path.dirname(_store.db_path)
-        if cur_data_dir and cur_data_dir != default_dir:
-            quick_paths.append({"label": "current", "path": cur_data_dir})
-        home_dir = os.path.expanduser("~")
-        if home_dir and os.path.isdir(home_dir):
-            quick_paths.append({"label": "home", "path": home_dir})
-        for extra_label, extra_p in (
-            ("Google Drive", "/content/drive/MyDrive"),
-            ("AutoDL Tmp", "/root/autodl-tmp"),
-        ):
-            if os.path.isdir(extra_p):
-                quick_paths.append({"label": extra_label, "path": extra_p})
-
-        if raw_path == "__ROOTS__":
-            roots = []
-            if os.name == "nt":
-                import string
-                for letter in string.ascii_uppercase:
-                    dp = f"{letter}:\\"
-                    if os.path.exists(dp):
-                        roots.append({"name": dp, "path": dp})
-            else:
-                roots.append({"name": "/", "path": "/"})
-                for qp in quick_paths:
-                    if qp["path"] != "/" and os.path.isdir(qp["path"]):
-                        roots.append({"name": qp["path"], "path": qp["path"]})
-            return web.json_response({"current": "", "parent": "", "dirs": roots, "quick_paths": quick_paths, "is_roots": True})
-
-        target = raw_path or cur_data_dir or default_dir or home_dir
-        target = os.path.abspath(os.path.expanduser(target))
-        if not os.path.isdir(target):
-            probe = target
-            while probe and not os.path.isdir(probe):
-                nxt = os.path.dirname(probe)
-                if nxt == probe:
-                    break
-                probe = nxt
-            target = probe if os.path.isdir(probe) else home_dir
-
-        parent = os.path.dirname(target)
-        if parent == target:
-            parent = "__ROOTS__"
-
-        dirs = []
         try:
-            with os.scandir(target) as it:
-                for entry in it:
-                    try:
-                        if entry.name.startswith("."):
-                            continue
-                        if entry.is_dir(follow_symlinks=True):
-                            dirs.append({"name": entry.name, "path": entry.path})
-                    except OSError:
-                        continue
-        except PermissionError:
-            return web.json_response({"error": "Permission denied", "current": target, "parent": parent, "dirs": [], "quick_paths": quick_paths}, status=403)
-        except Exception as e:
-            return web.json_response({"error": str(e), "current": target, "parent": parent, "dirs": [], "quick_paths": quick_paths}, status=400)
+            raw_path = (request.rel_url.query.get("path") or "").strip()
+            default_dir = os.path.dirname(_get_default_db_path())
+            if default_dir:
+                quick_paths.append({"label": "default", "path": default_dir})
+            cur_data_dir = os.path.dirname(_store.db_path)
+            if cur_data_dir and cur_data_dir != default_dir:
+                quick_paths.append({"label": "current", "path": cur_data_dir})
+            home_dir = os.path.expanduser("~")
+            try:
+                if home_dir and os.path.isdir(home_dir):
+                    quick_paths.append({"label": "home", "path": home_dir})
+            except OSError:
+                pass
+            for extra_label, extra_p in (
+                ("Google Drive", "/content/drive/MyDrive"),
+                ("AutoDL Tmp", "/root/autodl-tmp"),
+            ):
+                try:
+                    if os.path.isdir(extra_p):
+                        quick_paths.append({"label": extra_label, "path": extra_p})
+                except OSError:
+                    continue
 
-        dirs.sort(key=lambda d: d["name"].lower())
-        return web.json_response({"current": target, "parent": parent, "dirs": dirs, "quick_paths": quick_paths, "is_roots": False})
+            if raw_path == "__ROOTS__":
+                roots = []
+                if os.name == "nt":
+                    import string
+                    for letter in string.ascii_uppercase:
+                        dp = f"{letter}:\\"
+                        try:
+                            if os.path.exists(dp):
+                                roots.append({"name": dp, "path": dp})
+                        except OSError:
+                            continue
+                else:
+                    roots.append({"name": "/", "path": "/"})
+                    for qp in quick_paths:
+                        try:
+                            if qp["path"] != "/" and os.path.isdir(qp["path"]):
+                                roots.append({"name": qp["path"], "path": qp["path"]})
+                        except OSError:
+                            continue
+                return web.json_response({"current": "", "parent": "", "dirs": roots, "quick_paths": quick_paths, "is_roots": True})
+
+            target = raw_path or cur_data_dir or default_dir or home_dir
+            target = os.path.abspath(os.path.expanduser(target))
+            try:
+                target_exists = os.path.isdir(target)
+            except OSError:
+                target_exists = False
+            if not target_exists:
+                probe = target
+                while probe:
+                    try:
+                        if os.path.isdir(probe):
+                            break
+                    except OSError:
+                        pass
+                    nxt = os.path.dirname(probe)
+                    if nxt == probe:
+                        break
+                    probe = nxt
+                try:
+                    target = probe if (probe and os.path.isdir(probe)) else home_dir
+                except OSError:
+                    target = home_dir
+
+            parent = os.path.dirname(target)
+            if parent == target:
+                parent = "__ROOTS__"
+
+            dirs = []
+            try:
+                with os.scandir(target) as it:
+                    for entry in it:
+                        try:
+                            if entry.name.startswith("."):
+                                continue
+                            if entry.is_dir(follow_symlinks=True):
+                                dirs.append({"name": entry.name, "path": entry.path})
+                        except OSError:
+                            continue
+            except PermissionError:
+                return web.json_response({"error": "Permission denied", "current": target, "parent": parent, "dirs": [], "quick_paths": quick_paths}, status=403)
+            except Exception as e:
+                return web.json_response({"error": str(e), "current": target, "parent": parent, "dirs": [], "quick_paths": quick_paths}, status=400)
+
+            dirs.sort(key=lambda d: d["name"].lower())
+            return web.json_response({"current": target, "parent": parent, "dirs": dirs, "quick_paths": quick_paths, "is_roots": False})
+        except Exception as e:
+            return web.json_response({"error": str(e), "current": "", "parent": "__ROOTS__", "dirs": [], "quick_paths": quick_paths, "is_roots": False}, status=500)
 
     @routes.post("/prompt_history/mkdir")
     async def make_dir(request: web.Request) -> web.Response:
@@ -576,12 +603,34 @@ def _register_routes(prompt_server: Any) -> None:
             _save_config(cfg)
 
         old_store = _store
+        old_data_dir = os.path.dirname(old_store.db_path)
+        new_data_dir = os.path.dirname(target_db)
         try:
             new_store = HistoryStore(target_db)
             copied = old_store.copy_to(new_store) if migrate else 0
             _store = new_store
         except Exception as exc:
             return web.json_response({"error": f"切换数据库失败: {exc}"}, status=500)
+
+        same_dir = os.path.normcase(os.path.abspath(old_data_dir)) == os.path.normcase(os.path.abspath(new_data_dir))
+        old_dir_size_bytes = 0
+        if migrate and not same_dir and os.path.isdir(old_data_dir):
+            for dirpath, _dirnames, filenames in os.walk(old_data_dir):
+                for fn in filenames:
+                    fp = os.path.join(dirpath, fn)
+                    try:
+                        if not os.path.islink(fp):
+                            old_dir_size_bytes += os.path.getsize(fp)
+                    except OSError:
+                        continue
+
+        def _fmt_bytes(n: int) -> str:
+            val = float(max(0, int(n)))
+            for unit in ("B", "KB", "MB", "GB", "TB"):
+                if val < 1024.0 or unit == "TB":
+                    return f"{int(val)} {unit}" if unit == "B" else f"{val:.2f} {unit}"
+                val /= 1024.0
+            return f"{int(n)} B"
 
         return web.json_response(
             {
@@ -591,6 +640,9 @@ def _register_routes(prompt_server: Any) -> None:
                 "db_path": _store.db_path,
                 "records_dir": _store.records_dir,
                 "thumbs_dir": _store.thumbs_dir,
+                "old_data_dir": "" if same_dir else old_data_dir,
+                "old_dir_size_bytes": old_dir_size_bytes,
+                "old_dir_size_human": _fmt_bytes(old_dir_size_bytes),
             }
         )
 
@@ -957,7 +1009,8 @@ def _setup() -> None:
         cleanup_note = f" | Auto-cleanup removed {cleanup_res['removed_total']}" if cleanup_res.get("removed_total", 0) > 0 else ""
         print(f"[ComfyUI-PromptHistory v{__version__}] Enabled. DB: {_store.db_path} | Records: {_store.records_dir}{cleanup_note}")
     except Exception:
-        pass
+        print(f"[ComfyUI-PromptHistory v{__version__}] Failed to initialize:")
+        traceback.print_exc()
 
 
 _setup()

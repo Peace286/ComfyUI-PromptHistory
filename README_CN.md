@@ -1,5 +1,5 @@
 [English](README.md) | **简体中文**
-# ComfyUI-PromptHistory 使用与部署说明（v1.18.0）
+# ComfyUI-PromptHistory 使用与部署说明（v1.18.5）
 
 **ComfyUI-PromptHistory** 会自动记录每次 ComfyUI 运行的随机种子、提示词（含运行时拼接/增强文本）、说明备注、节点参数、输出结果（图片 / GIF / 视频 / 音频）和完整工作流 JSON。重启 ComfyUI 后依然完整保留、可检索、可对比、可一键恢复。
 
@@ -16,7 +16,7 @@
      - **用解压软件（7-Zip / Bandizip / WinRAR）**：把 zip 放在 `custom_nodes/` 内，右键选 **「解压到当前文件夹（Extract Here）」**，提示同名文件时选 **「全部替换 / 覆盖」**。
      - **直接拖拽**：双击打开 zip，把里面的 `ComfyUI-PromptHistory` 文件夹拖进 `custom_nodes/` 空白处，选 **「替换目标中的文件」**。
    - **没有安装 ComfyUI-Manager 也能正常使用**：ComfyUI 加载插件时不会强制检查 `requirements.txt`。只要本地已有系统 `ffmpeg`、`imageio-ffmpeg`、`PyAV (av)` 或 `OpenCV (cv2)` 中的任意一个，视频首帧缩略图就会自动生效；即使全部没有，插件依然能正常启动，图片、GIF 和点击播放源视频均不受影响。
-2. **重启 ComfyUI**（控制台看到 `[ComfyUI-PromptHistory v1.18.0] Enabled.` 即加载成功）。
+2. **重启 ComfyUI**（控制台看到 `[ComfyUI-PromptHistory v1.18.5] Enabled.` 即加载成功）。
 3. **打开浏览器按 `Ctrl + F5` 强制刷新页面**（升级用户必做，避免缓存旧脚本或占位图）。
 
 ### 2. 日常使用指南

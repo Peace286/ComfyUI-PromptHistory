@@ -669,8 +669,8 @@ function openFolderPicker(initialPath, lang, onSelect) {
 
   const dlg = document.createElement("div");
   Object.assign(dlg.style, {
-    width: "min(560px, 94vw)",
-    maxHeight: "82vh",
+    width: "min(680px, 94vw)",
+    maxHeight: "86vh",
     background: "#161b22",
     border: "1px solid #30363d",
     borderRadius: "10px",
@@ -725,10 +725,17 @@ function openFolderPicker(initialPath, lang, onSelect) {
   });
   dlg.appendChild(quickRow);
 
+  const statusBanner = document.createElement("div");
+  Object.assign(statusBanner.style, {
+    display: "none", padding: "8px 14px", color: "#f85149", fontSize: "12px",
+    background: "rgba(248,81,73,0.08)", borderBottom: "1px solid #21262d",
+  });
+  dlg.appendChild(statusBanner);
+
   const listBox = document.createElement("div");
   Object.assign(listBox.style, {
-    flex: "1", minHeight: "220px", maxHeight: "340px", overflowY: "auto",
-    padding: "6px 10px", display: "flex", flexDirection: "column", gap: "2px",
+    flex: "1", minHeight: "300px", maxHeight: "420px", overflowY: "auto", overflowX: "auto",
+    padding: "6px 8px", display: "flex", flexDirection: "column", gap: "1px",
   });
   dlg.appendChild(listBox);
 
@@ -758,114 +765,568 @@ function openFolderPicker(initialPath, lang, onSelect) {
   foot.appendChild(cancelBtn); foot.appendChild(selectBtn);
   dlg.appendChild(foot);
 
-  let currentPath = "";
-  let parentPath = "";
-  let isRoots = false;
+  // Tree state keyed by normalized path
+  const normKey = (p) => {
+    const s = String(p || "").trim();
+    if (!s || s === "__ROOTS__") return s;
+    const isWin = /^[A-Za-z]:[\\/]/.test(s);
+    if (isWin) {
+      let w = s.replace(/\//g, "\\").replace(/\\+$/, "");
+      if (/^[A-Za-z]:$/.test(w)) w += "\\";
+      return w.toLowerCase();
+    }
+    const u = s.replace(/\\/g, "/").replace(/\/+$/, "");
+    return u || "/";
+  };
 
-  const loadDir = async (targetPath) => {
-    listBox.innerHTML = "";
-    try {
-      const qs = targetPath ? `?path=${encodeURIComponent(targetPath)}` : "";
-      const resp = await api.fetchApi(`/prompt_history/list_dirs${qs}`);
-      const data = await resp.json();
-      if (!resp.ok && data.error) {
-        const errEl = document.createElement("div");
-        errEl.style.padding = "12px"; errEl.style.color = "#f85149";
-        errEl.textContent = `${tr("dirLoadErr")}: ${data.error}`;
-        listBox.appendChild(errEl);
-      }
-      currentPath = data.current || "";
-      parentPath = data.parent || "";
-      isRoots = Boolean(data.is_roots);
-      curInput.value = currentPath;
-      upBtn.disabled = isRoots || !parentPath;
-      selectBtn.disabled = isRoots || !currentPath;
-      newDirBtn.disabled = isRoots || !currentPath;
-
-      quickRow.innerHTML = "";
-      const qLabelMap = { default: tr("dirQuickDefault"), current: tr("dirQuickCurrent"), home: tr("dirQuickHome") };
-      for (const qp of (data.quick_paths || [])) {
-        const qBtn = document.createElement("button");
-        qBtn.type = "button"; qBtn.className = "ph-btn";
-        qBtn.style.padding = "1px 7px"; qBtn.style.fontSize = "11px";
-        qBtn.textContent = qLabelMap[qp.label] || qp.label;
-        qBtn.title = qp.path;
-        qBtn.onclick = () => loadDir(qp.path);
-        quickRow.appendChild(qBtn);
-      }
-
-      const dirs = data.dirs || [];
-      if (!dirs.length) {
-        const emptyEl = document.createElement("div");
-        emptyEl.style.padding = "18px 8px"; emptyEl.style.color = "#8b949e"; emptyEl.style.textAlign = "center";
-        emptyEl.textContent = tr("dirEmpty");
-        listBox.appendChild(emptyEl);
-      } else {
-        for (const d of dirs) {
-          const item = document.createElement("button");
-          item.type = "button";
-          item.textContent = `📁 ${d.name}`;
-          Object.assign(item.style, {
-            textAlign: "left", background: "transparent", border: "1px solid transparent",
-            borderRadius: "6px", padding: "6px 10px", color: "#c9d1d9",
-            cursor: "pointer", fontSize: "12.5px", width: "100%",
-          });
-          item.onmouseenter = () => { item.style.background = "#21262d"; };
-          item.onmouseleave = () => { item.style.background = "transparent"; };
-          item.onclick = () => loadDir(d.path);
-          listBox.appendChild(item);
+  const getAncestors = (p) => {
+    const s = String(p || "").trim();
+    if (!s || s === "__ROOTS__") return [];
+    const chain = [];
+    if (/^[A-Za-z]:[\\/]/.test(s)) {
+      const cleaned = s.replace(/\//g, "\\").replace(/\\+$/, "");
+      const drive = cleaned.slice(0, 2) + "\\";
+      chain.push(drive);
+      const rest = cleaned.slice(3);
+      if (rest) {
+        let cur = drive;
+        for (const part of rest.split("\\").filter(Boolean)) {
+          cur = cur.endsWith("\\") ? `${cur}${part}` : `${cur}\\${part}`;
+          chain.push(cur);
         }
       }
-    } catch (err) {
-      const errEl = document.createElement("div");
-      errEl.style.padding = "12px"; errEl.style.color = "#f85149";
-      errEl.textContent = `${tr("dirLoadErr")}: ${err.message}`;
-      listBox.appendChild(errEl);
+      return chain;
+    }
+    const cleaned = s.replace(/\\/g, "/").replace(/\/+$/, "");
+    chain.push("/");
+    if (cleaned && cleaned !== "/") {
+      let cur = "";
+      for (const part of cleaned.split("/").filter(Boolean)) {
+        cur += `/${part}`;
+        chain.push(cur);
+      }
+    }
+    return chain;
+  };
+
+  const getParentPath = (p) => {
+    const chain = getAncestors(p);
+    if (chain.length <= 1) return "__ROOTS__";
+    return chain[chain.length - 2];
+  };
+
+  const nodeCache = new Map(); // normKey -> { path, children: [{name, path}], loaded, expanded, loading, error }
+  let rootPaths = [];
+  let selectedPath = "";
+  let quickPaths = [];
+
+  const readJsonSafe = async (resp) => {
+    const raw = await resp.text();
+    if (!raw || !raw.trim()) {
+      const hint = (resp.status === 404 || resp.status === 405)
+        ? `HTTP ${resp.status} (backend route missing — please restart ComfyUI)`
+        : `HTTP ${resp.status} (empty response)`;
+      return { ok: false, error: hint };
+    }
+    try {
+      return JSON.parse(raw);
+    } catch {
+      const snippet = raw.trim().slice(0, 120);
+      return { ok: false, error: `HTTP ${resp.status}: ${snippet}` };
     }
   };
 
-  upBtn.onclick = () => { if (parentPath) loadDir(parentPath); };
-  rootBtn.onclick = () => loadDir("__ROOTS__");
+  const setBanner = (msg) => {
+    if (msg) {
+      statusBanner.style.display = "block";
+      statusBanner.textContent = msg;
+    } else {
+      statusBanner.style.display = "none";
+      statusBanner.textContent = "";
+    }
+  };
+
+  const renderQuickPaths = () => {
+    quickRow.innerHTML = "";
+    const qLabelMap = { default: tr("dirQuickDefault"), current: tr("dirQuickCurrent"), home: tr("dirQuickHome") };
+    for (const qp of quickPaths) {
+      const qBtn = document.createElement("button");
+      qBtn.type = "button"; qBtn.className = "ph-btn";
+      qBtn.style.padding = "1px 7px"; qBtn.style.fontSize = "11px";
+      qBtn.textContent = qLabelMap[qp.label] || qp.label;
+      qBtn.title = qp.path;
+      qBtn.onclick = () => revealPath(qp.path);
+      quickRow.appendChild(qBtn);
+    }
+  };
+
+  const updateControls = () => {
+    curInput.value = selectedPath;
+    const hasSel = Boolean(selectedPath && selectedPath !== "__ROOTS__");
+    upBtn.disabled = !hasSel;
+    selectBtn.disabled = !hasSel;
+    newDirBtn.disabled = !hasSel;
+  };
+
+  const fetchDir = async (targetPath) => {
+    const qs = targetPath ? `?path=${encodeURIComponent(targetPath)}` : "";
+    const resp = await api.fetchApi(`/prompt_history/list_dirs${qs}`);
+    const data = await readJsonSafe(resp);
+    if (Array.isArray(data.quick_paths) && data.quick_paths.length) {
+      quickPaths = data.quick_paths;
+      renderQuickPaths();
+    }
+    return { ok: resp.ok && !data.error, status: resp.status, data };
+  };
+
+  const ensureChildren = async (nodePath, force = false) => {
+    const key = normKey(nodePath);
+    let entry = nodeCache.get(key);
+    if (!entry) {
+      entry = { path: nodePath, children: [], loaded: false, expanded: false, loading: false, error: "" };
+      nodeCache.set(key, entry);
+    }
+    if (entry.loaded && !force) return entry;
+    entry.loading = true;
+    entry.error = "";
+    renderTree();
+    try {
+      const res = await fetchDir(nodePath);
+      if (res.data.current) entry.path = res.data.current;
+      if (!res.ok) {
+        entry.error = res.data.error || `HTTP ${res.status}`;
+        entry.children = [];
+        entry.loaded = true;
+      } else {
+        entry.children = Array.isArray(res.data.dirs) ? res.data.dirs : [];
+        entry.loaded = true;
+        setBanner("");
+      }
+    } catch (err) {
+      entry.error = err.message || String(err);
+      entry.children = [];
+      entry.loaded = true;
+    } finally {
+      entry.loading = false;
+    }
+    return entry;
+  };
+
+  const selectNode = (nodePath) => {
+    selectedPath = nodePath;
+    updateControls();
+    renderTree();
+  };
+
+  const toggleExpand = async (nodePath) => {
+    const key = normKey(nodePath);
+    let entry = nodeCache.get(key);
+    if (!entry) {
+      entry = { path: nodePath, children: [], loaded: false, expanded: false, loading: false, error: "" };
+      nodeCache.set(key, entry);
+    }
+    if (entry.expanded) {
+      entry.expanded = false;
+      renderTree();
+      return;
+    }
+    entry.expanded = true;
+    if (!entry.loaded) {
+      await ensureChildren(nodePath);
+    }
+    renderTree();
+  };
+
+  const renderTreeNodes = (nodes, depth, frag) => {
+    const selKey = normKey(selectedPath);
+    for (const d of nodes) {
+      const key = normKey(d.path);
+      const entry = nodeCache.get(key);
+      const isExpanded = Boolean(entry && entry.expanded);
+      const isLoading = Boolean(entry && entry.loading);
+      const isLoaded = Boolean(entry && entry.loaded);
+      const hasNoChildren = isLoaded && !entry.error && entry.children.length === 0;
+      const isSelected = Boolean(selKey && selKey === key);
+
+      const row = document.createElement("div");
+      row.dataset.pathKey = key;
+      Object.assign(row.style, {
+        display: "flex",
+        alignItems: "center",
+        gap: "4px",
+        padding: "4px 8px",
+        paddingLeft: `${depth * 18 + 6}px`,
+        borderRadius: "5px",
+        cursor: "pointer",
+        fontSize: "12.5px",
+        lineHeight: "1.45",
+        whiteSpace: "nowrap",
+        userSelect: "none",
+        background: isSelected ? "rgba(31,111,235,0.28)" : "transparent",
+        border: isSelected ? "1px solid rgba(88,166,255,0.55)" : "1px solid transparent",
+        color: isSelected ? "#f0f6fc" : "#c9d1d9",
+      });
+      if (!isSelected) {
+        row.onmouseenter = () => { row.style.background = "#21262d"; };
+        row.onmouseleave = () => { row.style.background = "transparent"; };
+      }
+
+      const caret = document.createElement("span");
+      Object.assign(caret.style, {
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        width: "16px",
+        height: "16px",
+        flexShrink: "0",
+        color: hasNoChildren ? "transparent" : "#8b949e",
+        fontSize: "11px",
+        borderRadius: "3px",
+      });
+      caret.textContent = isLoading ? "…" : (isExpanded ? "▾" : "▸");
+      if (!hasNoChildren) {
+        caret.onmouseenter = () => { caret.style.background = "rgba(139,148,158,0.22)"; caret.style.color = "#f0f6fc"; };
+        caret.onmouseleave = () => { caret.style.background = "transparent"; caret.style.color = "#8b949e"; };
+        caret.onclick = (e) => {
+          e.stopPropagation();
+          toggleExpand(d.path);
+        };
+      }
+
+      const icon = document.createElement("span");
+      icon.style.flexShrink = "0";
+      icon.textContent = isExpanded ? "📂" : "📁";
+
+      const label = document.createElement("span");
+      label.textContent = d.name;
+
+      row.onclick = () => selectNode(d.path);
+      row.ondblclick = () => toggleExpand(d.path);
+
+      row.appendChild(caret);
+      row.appendChild(icon);
+      row.appendChild(label);
+      frag.appendChild(row);
+
+      if (isExpanded && entry) {
+        if (entry.error) {
+          const errRow = document.createElement("div");
+          Object.assign(errRow.style, {
+            padding: "2px 8px",
+            paddingLeft: `${(depth + 1) * 18 + 26}px`,
+            fontSize: "11.5px",
+            color: "#f85149",
+          });
+          errRow.textContent = `${tr("dirLoadErr")}: ${entry.error}`;
+          frag.appendChild(errRow);
+        } else if (entry.loaded && entry.children.length > 0) {
+          renderTreeNodes(entry.children, depth + 1, frag);
+        }
+      }
+    }
+  };
+
+  const renderTree = () => {
+    const prevScroll = listBox.scrollTop;
+    listBox.innerHTML = "";
+    if (!rootPaths.length) return;
+    const frag = document.createDocumentFragment();
+    renderTreeNodes(rootPaths, 0, frag);
+    listBox.appendChild(frag);
+    listBox.scrollTop = prevScroll;
+  };
+
+  const scrollToSelected = () => {
+    const selKey = normKey(selectedPath);
+    if (!selKey) return;
+    const rows = listBox.querySelectorAll("[data-path-key]");
+    for (const r of rows) {
+      if (r.dataset.pathKey === selKey) {
+        r.scrollIntoView({ block: "center" });
+        break;
+      }
+    }
+  };
+
+  const loadRoots = async () => {
+    try {
+      const res = await fetchDir("__ROOTS__");
+      if (!res.ok) {
+        setBanner(`${tr("dirLoadErr")}: ${res.data.error || `HTTP ${res.status}`}`);
+        rootPaths = [];
+        renderTree();
+        return false;
+      }
+      setBanner("");
+      rootPaths = Array.isArray(res.data.dirs) ? res.data.dirs : [];
+      // Avoid duplicating quick paths at root level on POSIX if "/" is already first
+      if (rootPaths.length > 1 && rootPaths[0].path === "/") {
+        rootPaths = [rootPaths[0]];
+      }
+      renderTree();
+      return true;
+    } catch (err) {
+      setBanner(`${tr("dirLoadErr")}: ${err.message || err}`);
+      rootPaths = [];
+      renderTree();
+      return false;
+    }
+  };
+
+  const revealPath = async (rawTarget) => {
+    let target = String(rawTarget || "").trim();
+    if (!rootPaths.length) {
+      const ok = await loadRoots();
+      if (!ok) return;
+    }
+    if (!target || target === "__ROOTS__") {
+      try {
+        const res = await fetchDir("");
+        if (res.ok && res.data.current) {
+          target = res.data.current;
+        }
+      } catch {
+        // Fallback to first root
+      }
+    }
+    if (!target) {
+      if (rootPaths.length) {
+        selectNode(rootPaths[0].path);
+        await ensureChildren(rootPaths[0].path);
+        const e0 = nodeCache.get(normKey(rootPaths[0].path));
+        if (e0) e0.expanded = true;
+        renderTree();
+      }
+      return;
+    }
+
+    // Resolve non-existent paths via backend fallback
+    let resolvedTarget = target;
+    try {
+      const probe = await fetchDir(target);
+      if (probe.data.current) resolvedTarget = probe.data.current;
+      if (probe.ok) {
+        const pk = normKey(resolvedTarget);
+        nodeCache.set(pk, {
+          path: resolvedTarget,
+          children: Array.isArray(probe.data.dirs) ? probe.data.dirs : [],
+          loaded: true,
+          expanded: true,
+          loading: false,
+          error: "",
+        });
+        setBanner("");
+      } else if (probe.data.error && !probe.data.current) {
+        setBanner(`${tr("dirLoadErr")}: ${probe.data.error}`);
+      }
+    } catch (err) {
+      setBanner(`${tr("dirLoadErr")}: ${err.message || err}`);
+      return;
+    }
+
+    const chain = getAncestors(resolvedTarget);
+    for (let i = 0; i < chain.length; i++) {
+      const seg = chain[i];
+      const entry = await ensureChildren(seg);
+      entry.expanded = true;
+    }
+    selectedPath = resolvedTarget;
+    updateControls();
+    renderTree();
+    scrollToSelected();
+  };
+
+  upBtn.onclick = async () => {
+    if (!selectedPath) return;
+    const parent = getParentPath(selectedPath);
+    if (parent === "__ROOTS__") {
+      selectedPath = "";
+      updateControls();
+      renderTree();
+      listBox.scrollTop = 0;
+    } else {
+      await revealPath(parent);
+    }
+  };
+  rootBtn.onclick = async () => {
+    for (const entry of nodeCache.values()) {
+      entry.expanded = false;
+    }
+    selectedPath = "";
+    updateControls();
+    await loadRoots();
+    listBox.scrollTop = 0;
+  };
   curInput.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
-      loadDir(curInput.value.trim());
+      revealPath(curInput.value.trim());
     }
   });
   newDirBtn.onclick = async () => {
     const name = newNameIn.value.trim();
-    if (!name || !currentPath) return;
+    if (!name || !selectedPath) return;
     newDirBtn.disabled = true;
     try {
       const resp = await api.fetchApi("/prompt_history/mkdir", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ parent: currentPath, name }),
+        body: JSON.stringify({ parent: selectedPath, name }),
       });
-      const data = await resp.json();
+      const data = await readJsonSafe(resp);
       if (!resp.ok || !data.ok) {
         showToast(`${tr("dirMkdirErr")}: ${data.error || resp.status}`, true);
         return;
       }
       newNameIn.value = "";
-      await loadDir(data.path || currentPath);
+      const parentEntry = await ensureChildren(selectedPath, true);
+      parentEntry.expanded = true;
+      selectedPath = data.path || selectedPath;
+      updateControls();
+      renderTree();
+      scrollToSelected();
     } catch (err) {
       showToast(`${tr("dirMkdirErr")}: ${err.message}`, true);
     } finally {
-      newDirBtn.disabled = false;
+      updateControls();
     }
   };
   newNameIn.addEventListener("keydown", (e) => { if (e.key === "Enter") newDirBtn.click(); });
   selectBtn.onclick = () => {
-    if (currentPath && !isRoots) {
-      onSelect(currentPath);
+    if (selectedPath && selectedPath !== "__ROOTS__") {
+      onSelect(selectedPath);
       close();
     }
   };
 
   backdrop.appendChild(dlg);
   document.body.appendChild(backdrop);
-  loadDir(initialPath || "");
+  revealPath(initialPath || "");
+}
+
+
+function showMigrationNoticeModal({ count, oldDir, oldSize }, lang) {
+  const tr = (k) => t(lang, k);
+  const backdrop = document.createElement("div");
+  Object.assign(backdrop.style, {
+    position: "fixed",
+    inset: "0",
+    zIndex: "100003",
+    background: "rgba(0,0,0,0.62)",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: "16px",
+  });
+
+  const dlg = document.createElement("div");
+  Object.assign(dlg.style, {
+    width: "min(520px, 94vw)",
+    background: "#161b22",
+    border: "1px solid #30363d",
+    borderRadius: "10px",
+    boxShadow: "0 14px 36px rgba(0,0,0,0.65)",
+    color: "#c9d1d9",
+    fontSize: "13px",
+    overflow: "hidden",
+  });
+
+  const close = () => {
+    document.removeEventListener("keydown", onKey);
+    backdrop.remove();
+  };
+  const onKey = (e) => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", onKey);
+  backdrop.addEventListener("mousedown", (e) => { if (e.target === backdrop) close(); });
+
+  const header = document.createElement("div");
+  Object.assign(header.style, {
+    display: "flex", alignItems: "center", justifyContent: "space-between",
+    padding: "12px 16px", borderBottom: "1px solid #30363d", background: "#0d1117",
+  });
+  const titleEl = document.createElement("strong");
+  titleEl.textContent = `✅ ${tr("migrateDoneTitle")}`;
+  header.appendChild(titleEl);
+  dlg.appendChild(header);
+
+  const body = document.createElement("div");
+  Object.assign(body.style, { padding: "16px", display: "flex", flexDirection: "column", gap: "12px", lineHeight: "1.6" });
+
+  const summaryEl = document.createElement("div");
+  summaryEl.textContent = count > 0 ? tr("migrateDoneSummary").replace("{count}", String(count)) : tr("migrateDoneSkippedSummary");
+  body.appendChild(summaryEl);
+
+  const box = document.createElement("div");
+  Object.assign(box.style, {
+    padding: "10px 12px",
+    borderRadius: "6px",
+    background: "rgba(210,153,34,0.10)",
+    border: "1px solid rgba(210,153,34,0.38)",
+    display: "flex",
+    flexDirection: "column",
+    gap: "6px",
+    fontSize: "12.5px",
+  });
+
+  const pathLine = document.createElement("div");
+  const pathLbl = document.createElement("span");
+  pathLbl.style.color = "#8b949e";
+  pathLbl.textContent = tr("migrateOldPathLabel");
+  const pathVal = document.createElement("code");
+  Object.assign(pathVal.style, { wordBreak: "break-all", color: "#e3b341", fontFamily: "ui-monospace, Consolas, monospace" });
+  pathVal.textContent = oldDir;
+  pathLine.appendChild(pathLbl);
+  pathLine.appendChild(pathVal);
+  box.appendChild(pathLine);
+
+  const sizeLine = document.createElement("div");
+  const sizeLbl = document.createElement("span");
+  sizeLbl.style.color = "#8b949e";
+  sizeLbl.textContent = tr("migrateOldSizeLabel");
+  const sizeVal = document.createElement("strong");
+  sizeVal.style.color = "#f0f6fc";
+  sizeVal.textContent = oldSize;
+  sizeLine.appendChild(sizeLbl);
+  sizeLine.appendChild(sizeVal);
+  box.appendChild(sizeLine);
+
+  const noteEl = document.createElement("div");
+  noteEl.style.marginTop = "4px";
+  noteEl.style.color = "#c9d1d9";
+  noteEl.textContent = tr("migrateOldNote");
+  box.appendChild(noteEl);
+
+  body.appendChild(box);
+  dlg.appendChild(body);
+
+  const foot = document.createElement("div");
+  Object.assign(foot.style, {
+    display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "8px",
+    padding: "10px 16px", borderTop: "1px solid #30363d", background: "#0d1117",
+  });
+  const copyBtn = document.createElement("button");
+  copyBtn.type = "button";
+  copyBtn.className = "ph-btn";
+  copyBtn.textContent = tr("copyPathBtn");
+  copyBtn.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(oldDir);
+      showToast(tr("copied"));
+    } catch {
+      showToast(oldDir);
+    }
+  };
+  const okBtn = document.createElement("button");
+  okBtn.type = "button";
+  okBtn.className = "ph-btn ph-btn-primary";
+  okBtn.textContent = tr("gotItBtn");
+  okBtn.onclick = close;
+  foot.appendChild(copyBtn);
+  foot.appendChild(okBtn);
+  dlg.appendChild(foot);
+
+  backdrop.appendChild(dlg);
+  document.body.appendChild(backdrop);
 }
 
 class PromptHistoryPanel {
@@ -1932,6 +2393,13 @@ class PromptHistoryPanel {
         ? `已切换路径并迁移 ${data.migrated_count} 条记录`
         : "已切换历史记录存放路径";
       showToast(msg);
+      if (payload.migrate && data.old_data_dir && (data.migrated_count > 0 || (data.old_dir_size_bytes || 0) > 0)) {
+        showMigrationNoticeModal({
+          count: data.migrated_count,
+          oldDir: data.old_data_dir,
+          oldSize: data.old_dir_size_human || "0 B",
+        }, this.lang);
+      }
       this.selectedId = null;
       this.offset = 0;
       await this.loadStorageSettings();
@@ -2649,6 +3117,6 @@ app.registerExtension({
         panel.loadList?.();
       }
     });
-    console.log(`[ComfyUI-PromptHistory v1.18.0] 前端已加载（点击右下角蓝色「历史记录」或按 ${getHotkeySetting()}）`);
+    console.log(`[ComfyUI-PromptHistory v1.18.5] 前端已加载（点击右下角蓝色「历史记录」或按 ${getHotkeySetting()}）`);
   },
 });

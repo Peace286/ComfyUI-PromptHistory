@@ -1,5 +1,5 @@
 **English** | [简体中文](README_CN.md)
-# ComfyUI-PromptHistory User & Deployment Guide (v1.18.0)
+# ComfyUI-PromptHistory User & Deployment Guide (v1.18.5)
 
 **ComfyUI-PromptHistory** automatically records every ComfyUI run's random seeds, prompts (including runtime/merged text), explanatory notes, node parameters, outputs (images / GIFs / videos / audio), and full workflow JSON. Everything persists across ComfyUI restarts—searchable, comparable, and restorable with one click.
 
@@ -16,7 +16,7 @@
      - **Archive tool (7-Zip / Bandizip / WinRAR)**: Place the zip inside `custom_nodes/`, choose **"Extract Here"**, and overwrite existing files if prompted.
      - **Drag & drop**: Open the zip, drag the inner `ComfyUI-PromptHistory` folder into `custom_nodes/`, and choose **"Replace files in destination"**.
    - **Without ComfyUI-Manager**: ComfyUI does **not** enforce or fail on `requirements.txt` when loading a plugin. If your environment already has system `ffmpeg`, `imageio-ffmpeg`, `PyAV (av)`, or `OpenCV (cv2)`, video first-frame thumbnails work automatically. Even if none are present, the plugin still loads normally—images, GIFs, search, restore, and click-to-play video all keep working.
-2. **Restart ComfyUI** (confirm `[ComfyUI-PromptHistory v1.18.0] Enabled.` appears in the console).
+2. **Restart ComfyUI** (confirm `[ComfyUI-PromptHistory v1.18.5] Enabled.` appears in the console).
 3. **Hard-refresh your browser (`Ctrl + F5`)** (required after updating to avoid stale cached scripts or placeholders).
 
 ### 2. Everyday Usage
