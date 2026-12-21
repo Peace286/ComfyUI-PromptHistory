@@ -1,138 +1,97 @@
-**English** | [简体中文](README_CN.md)
-# ComfyUI-PromptHistory User & Deployment Guide (v1.17.2)
+# ComfyUI-PromptHistory v1.18.0
 
-**ComfyUI-PromptHistory** automatically records every ComfyUI run's random seeds, prompts (including runtime/merged text), explanatory notes, node parameters, outputs (images / GIFs / videos / audio), and full workflow JSON. Everything persists across ComfyUI restarts—searchable, comparable, and restorable with one click.
+自动记录每次 ComfyUI 工作流运行时的**工作流名称、提示词、所有节点参数、运行状态、耗时、输出结果以及完整工作流 JSON**。
 
----
+同时采用 **SQLite（WAL 模式）+ 单条 JSON 快照文件** 双重持久化，重启 ComfyUI 后依旧可查看、搜索、导出和一键恢复工作流。
 
-## Part 1: Quick Start
+## 文件命名规则
 
-### 1. 3-Step Installation / Update
-**No extra system software installation is required.** Images, GIFs, search, diffing, and workflow restoration work out of the box.
+每次运行会在数据库同级的 `records/` 目录下自动生成一条独立的 JSON 历史文件，命名前缀包含**工作流名称**和**主节点名称**：
 
-1. **Install or extract into `custom_nodes/`**:
-   - **Via ComfyUI-Manager**: Automatically reads the bundled `requirements.txt` and installs `imageio-ffmpeg` (includes a static FFmpeg binary—no system `PATH` setup needed).
-   - **Manual extraction** (ensure a **single-layer** `ComfyUI-PromptHistory/` folder, never double-nested):
-     - **Archive tool (7-Zip / Bandizip / WinRAR)**: Place the zip inside `custom_nodes/`, choose **"Extract Here"**, and overwrite existing files if prompted.
-     - **Drag & drop**: Open the zip, drag the inner `ComfyUI-PromptHistory` folder into `custom_nodes/`, and choose **"Replace files in destination"**.
-   - **Without ComfyUI-Manager**: ComfyUI does **not** enforce or fail on `requirements.txt` when loading a plugin. If your environment already has system `ffmpeg`, `imageio-ffmpeg`, `PyAV (av)`, or `OpenCV (cv2)`, video first-frame thumbnails work automatically. Even if none are present, the plugin still loads normally—images, GIFs, search, restore, and click-to-play video all keep working.
-2. **Restart ComfyUI** (confirm `[ComfyUI-PromptHistory v1.17.2] Enabled.` appears in the console).
-3. **Hard-refresh your browser (`Ctrl + F5`)** (required after updating to avoid stale cached scripts or placeholders).
-
-### 2. Everyday Usage
-- **Open the panel**: Click the floating blue **`🕒 History`** button at the bottom-right, or press the hotkey (default **`Alt + H`**).
-- **Switch language**: The **`Language`** dropdown in the top-right supports **简体中文 / 繁體中文 / English / 日本語 / 한국어 / Español**. All buttons and labels update immediately.
-- **Search & filter**:
-  - Search by workflow name, node name, prompt, parameter value, or output filename (with match highlighting).
-  - Filter by **status**, **workflow**, **date/time range**, and **`☆ Favorites`**.
-- **List thumbnail selection rule (middle of the filter bar, takes effect immediately)**:
-  - **`Thumbnail: Latest Video First (default)`**: Uses the first frame of the last formal video output when present; otherwise falls back to the last image/GIF.
-  - **`Thumbnail: Last Output (for video end-frame)`**: Strictly uses the last output; if it lands on an image while the run also has a video, a **`▶ Play Video`** button appears below.
-  - **`Thumbnail: First Output (as needed)`**: Strictly uses the first output; also shows **`▶ Play Video`** if the run contains video.
-  - The right-hand **Outputs** section always displays **all** outputs from the run.
-- **Original images, lazy video playback & copy**:
-  - **View full-res**: Click any list thumbnail or detail preview image to open the full-resolution lightbox.
-  - **Play video**: Videos render as lightweight first-frame thumbnails (no preloading) and are only mounted in a `<video>` player inside the lightbox **when clicked**.
-  - **Resolution readout**: Every image, GIF, and video thumbnail displays the source file's real resolution below it (e.g., `15.86 MP · 5632 × 2816`).
-  - **Copy Image**: Copies the full **`/view` original** (not the thumbnail) as PNG so you can press **`Ctrl + V`** directly onto an image node on the canvas.
-- **Rename, favorite, compare & restore**:
-  - **Workflow rename**: Saving/renaming a workflow in ComfyUI automatically syncs history records by `workflow_id`. You can also click **`✎ Rename`** inside the detail pane (single run or batch update by name).
-  - **Favorites**: Star runs to protect them from automatic or manual cleanup by default.
-  - **Diff compare**: Click **`⚖ Add to Compare`** on two runs, then click **`⚖ Compare (2/2)`** at the top to view side-by-side differences (with a **"Diffs only"** toggle).
-  - **Restore workflow**: Check **`Pin seeds (Fixed) on restore`** and click **`Restore Workflow to Canvas`** to refill the executed seeds and lock them to `fixed`.
-  - **Export**: Export a pure workflow JSON (draggable onto the canvas), the full run record JSON, or copy the API JSON.
-
-### 3. FAQ
-1. **Does it fail to load if I don't use ComfyUI-Manager?**
-   No. ComfyUI ignores `requirements.txt` during manual loading. If you already have system `ffmpeg`, `imageio-ffmpeg`, `PyAV (av)`, or `OpenCV (cv2)`, video thumbnails work automatically. If you have none of them, the plugin still works normally; optionally run `pip install -r requirements.txt` (or install FFmpeg) when you want video thumbnails.
-2. **Getting `FileNotFoundError: ...ComfyUI-PromptHistory\__init__.py` or `IMPORT FAILED`?**
-   Check for double-nested folders (`ComfyUI-PromptHistory/ComfyUI-PromptHistory/`). Make sure `__init__.py` sits directly inside `custom_nodes/ComfyUI-PromptHistory/`.
-3. **Video thumbnail shows a gray filename placeholder instead of frame 1?**
-   Verify the source video still exists in the output directory and press **`Ctrl + F5`**. If it still shows a placeholder, no video decoder was detected—see Section 5 below.
-4. **Seeing `404 (Not Found)` in the browser console with `type=temp`?**
-   Those are ComfyUI temporary previews cleared on restart or overwritten by new runs; formal `output` files are unaffected.
-5. **`Copy Image` fails or says unsupported?**
-   Browsers only allow image clipboard writes on `http://127.0.0.1:8188`, `localhost`, or `https://`—avoid plain HTTP via a public IP.
-6. **Does opening the panel load every image at once?**
-   No. The list is paginated with `loading="lazy"`, and only the single selected run loads in the detail pane. Previously generated thumbnails are cached both on disk and in the browser.
-7. **What should I send when sharing this plugin?**
-   Only share **`ComfyUI-PromptHistory.zip`** and this guide. The zip excludes your database, `thumbnails/`, and `config.json`.
-
----
-
-## Part 2: Advanced Settings & Technical Notes
-
-### 4. `⚙ Settings` Drawer
-Click **`⚙ Settings`** at the top to expand the unified settings drawer:
-
-- **Storage Path**: Change the data directory and optionally check **`Migrate existing records`** to hot-switch (syncs SQLite DB, `records/`, and `thumbnails/`).
-- **Cleanup**: Independent toggles for **auto-cleaning records older than N days on startup** and **auto-cleaning failed/interrupted records on startup** (both off by default), plus **Protect favorited records** (on by default). Manual cleanup buttons are also available.
-- **Thumbnail Size (WebP quality 82)**:
-  | Preset | List Cache W / Box | Detail Cache W (box fixed `320×220`) | Est. Size / Pair | Est. per 1,000 Images |
-  | --- | --- | --- | --- | --- |
-  | **Lite** | `160px` / `88×66` | `480px` | 15–38 KB | 15–38 MB |
-  | **Default** | `256px` / `96×72` | `640px` | 26–65 KB | 26–65 MB |
-  | **Sharp** | `384px` / `128×96` | `768px` | 40–100 KB | 40–100 MB |
-  - Custom values supported (list width `64–1024`, detail width `128–1600`, display box `48–240` × `48–200`). Changing sizes never deletes history records; new thumbnails regenerate on demand.
-- **General**:
-  - **Pin seeds (Fixed) by default on restore**
-  - **Open Hotkey**: Click the input and press any combo (e.g., `Alt+H`, `Ctrl+Shift+H`, `F9`) to record and apply immediately.
-  - **`↺ Reset All Settings`**: Resets cleanup rules, thumbnail sizes, hotkey, language, and default seed-pinning. **Does not change the storage path or delete records** (use the separate Reset button in Storage Path if needed).
-
-### 5. Video Decoder Backends & Optional FFmpeg Setup
-The plugin detects video decoders in the following order:
-`system ffmpeg / ffprobe` → `imageio-ffmpeg` → `PyAV (av)` → `OpenCV (cv2)`.
-If all are missing, video thumbnails gracefully fall back to a placeholder card while click-to-play still works.
-
-The plugin includes **`requirements.txt`** (`imageio-ffmpeg>=0.4.9` only; Pillow is already bundled with ComfyUI):
-- **ComfyUI-Manager users**: `imageio-ffmpeg` is installed automatically with a static FFmpeg binary.
-- **Manual-install users**: No command is needed if any of the 4 backends above is already available. Otherwise, choose one:
-  - **Recommended (no system setup)**: Run `pip install -r requirements.txt` inside ComfyUI's Python environment.
-  - **Install system FFmpeg** (the plugin exports PNG first and converts to WebP via Pillow, so `libwebp` in FFmpeg is not required):
-    - **Windows**: `winget install Gyan.FFmpeg` (if `winget` is missing on older/LTSC Windows 10, update **App Installer** from the Microsoft Store or add a portable FFmpeg `bin` folder to `Path`)
-    - **Linux**: `sudo apt-get update && sudo apt-get install -y ffmpeg`
-    - **macOS**: `brew install ffmpeg`
-
-Verify with `ffmpeg -version` and `ffprobe -version` in a new terminal, then restart ComfyUI.
-
-### 6. Google Colab & Cloud GPU Deployment
-The backend uses Python's standard library and the frontend uses relative paths (`/prompt_history/...`, `/view?...`), working seamlessly behind Colab proxies, `cloudflared`, AutoDL, RunPod, etc.
-
-Because cloud instance disks are ephemeral, set the storage environment variable **before** starting ComfyUI:
-```python
-# Google Colab example (before launching ComfyUI)
-import os
-os.environ["COMFYUI_PROMPT_HISTORY_DIR"] = "/content/drive/MyDrive/ComfyUI/prompt_history"
-```
-```bash
-# AutoDL / Linux cloud example
-export COMFYUI_PROMPT_HISTORY_DIR="/root/autodl-tmp/prompt_history"
-```
-*(You can also change the directory directly in **`⚙ Settings → Storage Path`**.)*
-
-**Path resolution precedence** (highest to lowest):
-1. `COMFYUI_PROMPT_HISTORY_DB` (full `.db` file path)
-2. `COMFYUI_PROMPT_HISTORY_DIR` (directory path)
-3. `data_dir` in the plugin's `config.json`
-4. Default ComfyUI user directory: `user/default/prompt_history/prompt_history.db`
-5. Fallback: `<plugin_dir>/data/prompt_history.db`
-
-### 7. Directory Layout & Sync Behavior
 ```text
-ComfyUI/
-├── custom_nodes/ComfyUI-PromptHistory/   # Plugin code (overwrite on update)
-│   ├── __init__.py / history_store.py / parser.py / requirements.txt
-│   └── web/ (history_panel.js / history_panel.css / i18n.js)
-└── user/default/prompt_history/          # Default data directory (preserved across updates)
-    ├── prompt_history.db                 # SQLite WAL database
-    ├── records/                          # Per-run JSON snapshots (seeds → prompts → notes → outputs/nodes)
-    └── thumbnails/                       # Thumbnail cache (<prompt_id>_<12-hex-hash>.webp)
+<工作流名>_<主节点名>_<YYYYMMDD_HHMMSS>_<前8位prompt_id>.json
 ```
-- Deleting a run, running age/failed cleanup, or clearing all history precisely deletes the matching JSON snapshot and all cached thumbnail sizes (strict regex matching prevents prefix collisions).
-- Switching storage paths with migration checked copies both `records/` and `thumbnails/`.
-- Compatibility: Python `3.10–3.13+`, Windows / Linux / macOS, ComfyUI classic & modern 1.x frontends.
-- ## License
 
-Copyright (C) 2026 Peace286
+示例：
+```text
+qwen21_ImageEdit_TextEncodeQwenImageEdit_20261220_102831_a1b2c3d4.json
+低配2采_正向提示词节点_20261220_103012_f9e8d7c6.json
+```
 
-This project is licensed under the GNU General Public License v3.0 — see the [LICENSE](LICENSE) file for details.
+- 在面板中点击 **「导出此条 JSON」** 时，下载文件名也会保持完全一致的前缀。
+- 删除单条记录或清空历史时，会自动同步清理对应的 `records/*.json` 文件。
+- 已有旧版 `prompt_history.db` 的用户升级后会自动无损迁移表结构，无需删库。
+
+## 安装方法
+
+1. 将 `ComfyUI-PromptHistory` 文件夹解压覆盖到 `ComfyUI/custom_nodes/` 目录。
+2. 重启 ComfyUI。
+3. 浏览器界面右下角点击 **「🕒 历史记录」**（或按 `Alt + H`）即可打开面板。
+
+## 数据存储与 Colab / Google Drive 持久化
+
+默认数据库路径优先级：
+1. 环境变量 `COMFYUI_PROMPT_HISTORY_DB`（指定完整 `.db` 文件路径）
+2. 环境变量 `COMFYUI_PROMPT_HISTORY_DIR`（指定目录，自动生成 `prompt_history.db` 和 `records/` 子目录）
+3. ComfyUI 的 `user/default/prompt_history/prompt_history.db`
+4. 插件目录下 `data/prompt_history.db`
+
+Colab + Google Drive 推荐在单元格 4 顶部加上：
+
+```python
+import os
+os.environ["COMFYUI_PROMPT_HISTORY_DIR"] = "/content/drive/MyDrive/ComfyUI_Colab/prompt_history"
+```
+
+## 后端 API 接口
+
+- `GET /prompt_history/list?q=&status=all&limit=50&offset=0`
+- `GET /prompt_history/detail/{id_or_prompt_id}`
+- `GET /prompt_history/export_workflow/{id_or_prompt_id}`（导出纯 ComfyUI 工作流 JSON，可直接拖入画布）
+- `GET /prompt_history/export_one/{id_or_prompt_id}`
+- `GET /prompt_history/export?limit=1000`
+- `DELETE /prompt_history/delete/{id_or_prompt_id}`
+- `POST /prompt_history/clear`
+- `GET /prompt_history/workflows`（获取工作流列表及计数）
+- `GET/POST /prompt_history/settings`（读取/修改数据存放目录，支持迁移现有记录与热切换）
+
+### v1.18.0 更新
+- 新增后端缩略图缓存（`thumbnails/<prompt_id>_<hash>.webp`）：左侧列表默认加载 256px WebP 缩略图，右侧详情卡片默认加载 640px 预览图，点击灯箱加载原始分辨率；GIF 保持原图直出以保留动画。
+- 缩略图与历史记录全生命周期同步：单条删除、按时间/失败清理、清空历史、切换存储目录迁移（`copy_to`）均同步处理 `thumbnails/` 目录。
+
+### v1.18.0 更新
+- 新增工作流名称同步：按 ComfyUI 工作流唯一 `id`（`workflow_id`）绑定历史记录，在 ComfyUI 中保存/重命名后自动同步更新历史记录的 `workflow_name`、`search_text` 与 JSON 快照。
+- 详情页新增「✎ 重命名」入口，支持仅改当前条或批量同步所有同名记录（适合整理旧记录或外部改名文件）。
+
+### v1.18.0 更新
+- 在 `⚙ 设置` 中新增 **「缩略图尺寸」** 设置：支持自定义左侧列表缓存宽度（64–1024px）、右侧详情预览缓存宽度（128–1600px）以及左侧显示框宽高（48–240px / 48–200px），并提供「省流 / 默认 / 清晰」三档一键预设，保存后即时刷新并持久化至 `config.json`。
+
+### v1.18.0 更新
+- **视频缩略图按需播放**：数据库与缓存目录仅保存轻量 `.webp` 视频首帧缩略图（若系统无 `ffmpeg` 则返回轻量 SVG 占位卡片，绝不预加载视频）；左侧列表与右侧详情均显示 `▶` 播放角标，**只有点击后才在灯箱内加载并播放源视频**。
+- **Language 标签**：顶部语言下拉框旁新增 `Language` 文字提示。
+- **自定义打开快捷键**：`⚙ 设置` → 通用选项中支持按键录制自定义快捷键（默认 `Alt+H`）。
+- **一键恢复默认设置**：`⚙ 设置` 中新增按钮一键重置清理规则、缩略图尺寸、快捷键、语言和默认固定种子选项（保留存储路径与历史记录）。
+
+### v1.18.0 更新
+- **二次采样缩略图优先级**：左侧列表缩略图优先选择正式输出（`output`）且取最后一项（通常为二采最终结果）；右侧详情依旧保留全部一采与二采输出。
+- **复制图片按钮**：左侧列表和右侧详情图片卡片均新增 **「复制图片」** 按钮（自动转 PNG 写入系统剪贴板），可直接选中工作流中的图像节点按 `Ctrl+V` 粘贴。
+- **源分辨率显示**：新增 `GET /prompt_history/media_meta`（图片仅读文件头，视频用 `ffprobe`/`ffmpeg` 读取），在缩略图下方显示 `15.86 MP · 5632 × 2816` 格式的源分辨率。
+
+### v1.18.0 更新
+- **缩略图预设微调**：「省流」显示框放宽至 `88×66`（缓存仍为 `160/480`），避免分辨率文字挤成两行；「清晰」详情缓存由 `960` 调整为 `768`，减少冗余像素。
+- **全局列表选图规则**：在「缩略图尺寸」旁新增 `选图规则` 下拉选项（`最后输出` / `第一个输出` / `优先视频，其次最后图片`），保存后即时对所有历史记录生效。
+
+### v1.18.0 更新
+- 默认选图规则调整为 **`优先最后视频`**（有视频时优先展示最后一条正式视频，无视频时展示最后一张图片/GIF）。
+- 即使手动切换到 `最后输出` / `第一个输出` 导致左侧封面显示为图片，只要该条记录包含视频输出，缩略图下方也会自动出现 **`▶ 播视频`** 快捷按钮，点击即可直接播放源视频。
+
+### v1.18.0 更新
+- 精简列表缩略图选图策略：移除 `缩略图：最后输出`，仅保留 **`缩略图：优先最后视频`**（默认）与 **`缩略图：第一个输出`**；旧配置中的 `last` 会自动回落到 `优先最后视频`。
+
+### v1.18.0 更新
+- 恢复并标注三档列表缩略图选图策略：`优先最后视频（默认）`、`最后输出（获取视频尾帧常用）`、`第一个输出（按需使用）`。
+- 补齐全部 6 种语言（简体中文 / 繁體中文 / English / 日本語 / 한국어 / Español）的选图策略及设置抽屉核心标签，切换语言实时更新。
+
+### v1.18.0 更新
+- 修复视频缩略图仅显示黑白占位图的问题：改为精确截取**视频第 1 帧**，并升级为 **`ffmpeg / imageio-ffmpeg`（输出 PNG 再由 Pillow 转 WebP，避免缺 `libwebp` 编码器失败）→ `PyAV (av)` → `OpenCV (cv2)`** 三重回退链路。
+- 去掉 SVG 兜底卡片里重复的播放圆圈（统一由前端叠加单个 `▶` 图标）。
