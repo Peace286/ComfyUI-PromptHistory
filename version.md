@@ -1,4 +1,4 @@
-# ComfyUI-PromptHistory v1.17.5
+# ComfyUI-PromptHistory v1.18.0
 
 自动记录每次 ComfyUI 工作流运行时的**工作流名称、提示词、所有节点参数、运行状态、耗时、输出结果以及完整工作流 JSON**。
 
@@ -95,3 +95,8 @@ os.environ["COMFYUI_PROMPT_HISTORY_DIR"] = "/content/drive/MyDrive/ComfyUI_Colab
 ### v1.17.5 更新
 - 修复视频缩略图仅显示黑白占位图的问题：改为精确截取**视频第 1 帧**，并升级为 **`ffmpeg / imageio-ffmpeg`（输出 PNG 再由 Pillow 转 WebP，避免缺 `libwebp` 编码器失败）→ `PyAV (av)` → `OpenCV (cv2)`** 三重回退链路。
 - 去掉 SVG 兜底卡片里重复的播放圆圈（统一由前端叠加单个 `▶` 图标）。
+
+### v1.18.0 更新
+- 新增跨平台可视化文件夹选择器：在 `⚙ 设置 → 存储路径` 输入框旁新增 **`📁 浏览…`** 按钮，支持浏览子目录、`↑ 上一级`、`⊞ 根目录/盘符`（Windows 自动列出盘符，Linux/macOS/Colab/AutoDL 提供快捷跳转）、直接 **`+ 新建`** 文件夹并回填路径。
+- 后端新增 `GET /prompt_history/list_dirs` 与 `POST /prompt_history/mkdir` 接口（零外部依赖，不依赖 `tkinter`，兼容无图形界面的云主机与 Colab）。
+- 同步补齐全部 6 种语言翻译键（共 141 个键），移除存储目录输入框的个人示例路径占位符。

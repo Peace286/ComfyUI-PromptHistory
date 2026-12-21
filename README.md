@@ -1,5 +1,5 @@
 **English** | [简体中文](README_CN.md)
-# ComfyUI-PromptHistory User & Deployment Guide (v1.17.2)
+# ComfyUI-PromptHistory User & Deployment Guide (v1.18.0)
 
 **ComfyUI-PromptHistory** automatically records every ComfyUI run's random seeds, prompts (including runtime/merged text), explanatory notes, node parameters, outputs (images / GIFs / videos / audio), and full workflow JSON. Everything persists across ComfyUI restarts—searchable, comparable, and restorable with one click.
 
@@ -16,7 +16,7 @@
      - **Archive tool (7-Zip / Bandizip / WinRAR)**: Place the zip inside `custom_nodes/`, choose **"Extract Here"**, and overwrite existing files if prompted.
      - **Drag & drop**: Open the zip, drag the inner `ComfyUI-PromptHistory` folder into `custom_nodes/`, and choose **"Replace files in destination"**.
    - **Without ComfyUI-Manager**: ComfyUI does **not** enforce or fail on `requirements.txt` when loading a plugin. If your environment already has system `ffmpeg`, `imageio-ffmpeg`, `PyAV (av)`, or `OpenCV (cv2)`, video first-frame thumbnails work automatically. Even if none are present, the plugin still loads normally—images, GIFs, search, restore, and click-to-play video all keep working.
-2. **Restart ComfyUI** (confirm `[ComfyUI-PromptHistory v1.17.2] Enabled.` appears in the console).
+2. **Restart ComfyUI** (confirm `[ComfyUI-PromptHistory v1.18.0] Enabled.` appears in the console).
 3. **Hard-refresh your browser (`Ctrl + F5`)** (required after updating to avoid stale cached scripts or placeholders).
 
 ### 2. Everyday Usage
@@ -24,7 +24,7 @@
 - **Switch language**: The **`Language`** dropdown in the top-right supports **简体中文 / 繁體中文 / English / 日本語 / 한국어 / Español**. All buttons and labels update immediately.
 - **Search & filter**:
   - Search by workflow name, node name, prompt, parameter value, or output filename (with match highlighting).
-  - Filter by **status**, **workflow**, **date/time range**, and **`☆ Favorites`**.
+  - Filter by **status**, **workflow**, **date/time range** (built-in dark-theme 6-language calendar popup with zero mixed-locale placeholders), and **`☆ Favorites`**.
 - **List thumbnail selection rule (middle of the filter bar, takes effect immediately)**:
   - **`Thumbnail: Latest Video First (default)`**: Uses the first frame of the last formal video output when present; otherwise falls back to the last image/GIF.
   - **`Thumbnail: Last Output (for video end-frame)`**: Strictly uses the last output; if it lands on an image while the run also has a video, a **`▶ Play Video`** button appears below.
@@ -65,7 +65,7 @@
 ### 4. `⚙ Settings` Drawer
 Click **`⚙ Settings`** at the top to expand the unified settings drawer:
 
-- **Storage Path**: Change the data directory and optionally check **`Migrate existing records`** to hot-switch (syncs SQLite DB, `records/`, and `thumbnails/`).
+- **Storage Path**: Type a path directly or click **`📁 Browse…`** to open the built-in cross-platform folder picker (supports browsing subfolders, jumping to drives/roots/Colab/AutoDL quick paths, and creating new folders without `tkinter`). Optionally check **`Migrate existing records`** to hot-switch (syncs SQLite DB, `records/`, and `thumbnails/`).
 - **Cleanup**: Independent toggles for **auto-cleaning records older than N days on startup** and **auto-cleaning failed/interrupted records on startup** (both off by default), plus **Protect favorited records** (on by default). Manual cleanup buttons are also available.
 - **Thumbnail Size (WebP quality 82)**:
   | Preset | List Cache W / Box | Detail Cache W (box fixed `320×220`) | Est. Size / Pair | Est. per 1,000 Images |
@@ -131,7 +131,7 @@ ComfyUI/
 - Deleting a run, running age/failed cleanup, or clearing all history precisely deletes the matching JSON snapshot and all cached thumbnail sizes (strict regex matching prevents prefix collisions).
 - Switching storage paths with migration checked copies both `records/` and `thumbnails/`.
 - Compatibility: Python `3.10–3.13+`, Windows / Linux / macOS, ComfyUI classic & modern 1.x frontends.
-- ## License
+## License
 
 Copyright (C) 2026 Peace286
 
