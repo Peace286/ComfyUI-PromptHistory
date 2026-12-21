@@ -42,7 +42,7 @@ extract_prompts_and_params = _ph_parser.extract_prompts_and_params
 extract_workflow_name = _ph_parser.extract_workflow_name
 sanitize_filename_part = _ph_parser.sanitize_filename_part
 
-__version__ = "1.18.0"
+__version__ = "1.17.5"
 
 NODE_CLASS_MAPPINGS: dict[str, Any] = {}
 NODE_DISPLAY_NAME_MAPPINGS: dict[str, str] = {}
@@ -435,96 +435,6 @@ def _register_routes(prompt_server: Any) -> None:
                 "thumbnails": _get_thumb_config(),
             }
         )
-
-
-    @routes.get("/prompt_history/list_dirs")
-    async def list_dirs(request: web.Request) -> web.Response:
-        raw_path = (request.query.get("path") or "").strip()
-        quick_paths = []
-        default_dir = os.path.dirname(_get_default_db_path())
-        if default_dir:
-            quick_paths.append({"label": "default", "path": default_dir})
-        cur_data_dir = os.path.dirname(_store.db_path)
-        if cur_data_dir and cur_data_dir != default_dir:
-            quick_paths.append({"label": "current", "path": cur_data_dir})
-        home_dir = os.path.expanduser("~")
-        if home_dir and os.path.isdir(home_dir):
-            quick_paths.append({"label": "home", "path": home_dir})
-        for extra_label, extra_p in (
-            ("Google Drive", "/content/drive/MyDrive"),
-            ("AutoDL Tmp", "/root/autodl-tmp"),
-        ):
-            if os.path.isdir(extra_p):
-                quick_paths.append({"label": extra_label, "path": extra_p})
-
-        if raw_path == "__ROOTS__":
-            roots = []
-            if os.name == "nt":
-                import string
-                for letter in string.ascii_uppercase:
-                    dp = f"{letter}:\\"
-                    if os.path.exists(dp):
-                        roots.append({"name": dp, "path": dp})
-            else:
-                roots.append({"name": "/", "path": "/"})
-                for qp in quick_paths:
-                    if qp["path"] != "/" and os.path.isdir(qp["path"]):
-                        roots.append({"name": qp["path"], "path": qp["path"]})
-            return web.json_response({"current": "", "parent": "", "dirs": roots, "quick_paths": quick_paths, "is_roots": True})
-
-        target = raw_path or cur_data_dir or default_dir or home_dir
-        target = os.path.abspath(os.path.expanduser(target))
-        if not os.path.isdir(target):
-            # Walk up to nearest existing directory
-            probe = target
-            while probe and not os.path.isdir(probe):
-                nxt = os.path.dirname(probe)
-                if nxt == probe:
-                    break
-                probe = nxt
-            target = probe if os.path.isdir(probe) else home_dir
-
-        parent = os.path.dirname(target)
-        if parent == target:
-            parent = "__ROOTS__"
-
-        dirs = []
-        try:
-            with os.scandir(target) as it:
-                for entry in it:
-                    try:
-                        if entry.name.startswith("."):
-                            continue
-                        if entry.is_dir(follow_symlinks=True):
-                            dirs.append({"name": entry.name, "path": entry.path})
-                    except OSError:
-                        continue
-        except PermissionError:
-            return web.json_response({"error": "Permission denied", "current": target, "parent": parent, "dirs": [], "quick_paths": quick_paths}, status=403)
-        except Exception as e:
-            return web.json_response({"error": str(e), "current": target, "parent": parent, "dirs": [], "quick_paths": quick_paths}, status=400)
-
-        dirs.sort(key=lambda d: d["name"].lower())
-        return web.json_response({"current": target, "parent": parent, "dirs": dirs, "quick_paths": quick_paths, "is_roots": False})
-
-    @routes.post("/prompt_history/mkdir")
-    async def make_dir(request: web.Request) -> web.Response:
-        try:
-            body = await request.json()
-        except Exception:
-            return web.json_response({"error": "Invalid JSON body"}, status=400)
-        parent = str(body.get("parent") or "").strip()
-        name = str(body.get("name") or "").strip()
-        if not parent or parent == "__ROOTS__" or not os.path.isdir(parent):
-            return web.json_response({"error": "Invalid parent directory"}, status=400)
-        if not name or name in (".", "..") or "/" in name or "\\" in name or ":" in name:
-            return web.json_response({"error": "Invalid folder name"}, status=400)
-        new_path = os.path.abspath(os.path.join(parent, name))
-        try:
-            os.makedirs(new_path, exist_ok=True)
-        except Exception as e:
-            return web.json_response({"error": str(e)}, status=400)
-        return web.json_response({"ok": True, "path": new_path})
 
     @routes.get("/prompt_history/settings")
     async def get_settings(request: web.Request) -> web.Response:

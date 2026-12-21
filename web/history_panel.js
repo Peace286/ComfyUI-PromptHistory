@@ -652,222 +652,6 @@ function openDatePicker(anchorEl, opts) {
   _activeCalPopup = pop;
 }
 
-
-function openFolderPicker(initialPath, lang, onSelect) {
-  const tr = (k) => t(lang, k);
-  const backdrop = document.createElement("div");
-  Object.assign(backdrop.style, {
-    position: "fixed",
-    inset: "0",
-    zIndex: "100002",
-    background: "rgba(0,0,0,0.62)",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    padding: "16px",
-  });
-
-  const dlg = document.createElement("div");
-  Object.assign(dlg.style, {
-    width: "min(560px, 94vw)",
-    maxHeight: "82vh",
-    background: "#161b22",
-    border: "1px solid #30363d",
-    borderRadius: "10px",
-    boxShadow: "0 14px 36px rgba(0,0,0,0.65)",
-    display: "flex",
-    flexDirection: "column",
-    color: "#c9d1d9",
-    fontSize: "13px",
-    overflow: "hidden",
-  });
-
-  const close = () => {
-    document.removeEventListener("keydown", onKey);
-    backdrop.remove();
-  };
-  const onKey = (e) => { if (e.key === "Escape") close(); };
-  document.addEventListener("keydown", onKey);
-  backdrop.addEventListener("mousedown", (e) => { if (e.target === backdrop) close(); });
-
-  const header = document.createElement("div");
-  Object.assign(header.style, {
-    display: "flex", alignItems: "center", justifyContent: "space-between",
-    padding: "10px 14px", borderBottom: "1px solid #30363d", background: "#0d1117",
-  });
-  const titleEl = document.createElement("strong");
-  titleEl.textContent = tr("dirModalTitle");
-  const xBtn = document.createElement("button");
-  xBtn.type = "button"; xBtn.className = "ph-btn"; xBtn.textContent = tr("close");
-  xBtn.onclick = close;
-  header.appendChild(titleEl); header.appendChild(xBtn);
-  dlg.appendChild(header);
-
-  const navRow = document.createElement("div");
-  Object.assign(navRow.style, {
-    display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap",
-    padding: "8px 14px", borderBottom: "1px solid #21262d",
-  });
-  const upBtn = document.createElement("button");
-  upBtn.type = "button"; upBtn.className = "ph-btn"; upBtn.textContent = tr("dirUp");
-  const rootBtn = document.createElement("button");
-  rootBtn.type = "button"; rootBtn.className = "ph-btn"; rootBtn.textContent = tr("dirRoots");
-  const curInput = document.createElement("input");
-  curInput.type = "text"; curInput.className = "ph-input";
-  curInput.style.flex = "1"; curInput.style.minWidth = "180px";
-  navRow.appendChild(upBtn); navRow.appendChild(rootBtn); navRow.appendChild(curInput);
-  dlg.appendChild(navRow);
-
-  const quickRow = document.createElement("div");
-  Object.assign(quickRow.style, {
-    display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap",
-    padding: "6px 14px", borderBottom: "1px solid #21262d", fontSize: "12px",
-  });
-  dlg.appendChild(quickRow);
-
-  const listBox = document.createElement("div");
-  Object.assign(listBox.style, {
-    flex: "1", minHeight: "220px", maxHeight: "340px", overflowY: "auto",
-    padding: "6px 10px", display: "flex", flexDirection: "column", gap: "2px",
-  });
-  dlg.appendChild(listBox);
-
-  const mkdirRow = document.createElement("div");
-  Object.assign(mkdirRow.style, {
-    display: "flex", alignItems: "center", gap: "6px",
-    padding: "8px 14px", borderTop: "1px solid #21262d",
-  });
-  const newNameIn = document.createElement("input");
-  newNameIn.type = "text"; newNameIn.className = "ph-input";
-  newNameIn.placeholder = tr("dirNewPh"); newNameIn.style.flex = "1";
-  const newDirBtn = document.createElement("button");
-  newDirBtn.type = "button"; newDirBtn.className = "ph-btn"; newDirBtn.textContent = tr("dirNewBtn");
-  mkdirRow.appendChild(newNameIn); mkdirRow.appendChild(newDirBtn);
-  dlg.appendChild(mkdirRow);
-
-  const foot = document.createElement("div");
-  Object.assign(foot.style, {
-    display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "8px",
-    padding: "10px 14px", borderTop: "1px solid #30363d", background: "#0d1117",
-  });
-  const cancelBtn = document.createElement("button");
-  cancelBtn.type = "button"; cancelBtn.className = "ph-btn"; cancelBtn.textContent = tr("cancelBtn");
-  cancelBtn.onclick = close;
-  const selectBtn = document.createElement("button");
-  selectBtn.type = "button"; selectBtn.className = "ph-btn ph-btn-primary"; selectBtn.textContent = tr("dirSelectBtn");
-  foot.appendChild(cancelBtn); foot.appendChild(selectBtn);
-  dlg.appendChild(foot);
-
-  let currentPath = "";
-  let parentPath = "";
-  let isRoots = false;
-
-  const loadDir = async (targetPath) => {
-    listBox.innerHTML = "";
-    try {
-      const qs = targetPath ? `?path=${encodeURIComponent(targetPath)}` : "";
-      const resp = await api.fetchApi(`/prompt_history/list_dirs${qs}`);
-      const data = await resp.json();
-      if (!resp.ok && data.error) {
-        const errEl = document.createElement("div");
-        errEl.style.padding = "12px"; errEl.style.color = "#f85149";
-        errEl.textContent = `${tr("dirLoadErr")}: ${data.error}`;
-        listBox.appendChild(errEl);
-      }
-      currentPath = data.current || "";
-      parentPath = data.parent || "";
-      isRoots = Boolean(data.is_roots);
-      curInput.value = currentPath;
-      upBtn.disabled = isRoots || !parentPath;
-      selectBtn.disabled = isRoots || !currentPath;
-      newDirBtn.disabled = isRoots || !currentPath;
-
-      quickRow.innerHTML = "";
-      const qLabelMap = { default: tr("dirQuickDefault"), current: tr("dirQuickCurrent"), home: tr("dirQuickHome") };
-      for (const qp of (data.quick_paths || [])) {
-        const qBtn = document.createElement("button");
-        qBtn.type = "button"; qBtn.className = "ph-btn";
-        qBtn.style.padding = "1px 7px"; qBtn.style.fontSize = "11px";
-        qBtn.textContent = qLabelMap[qp.label] || qp.label;
-        qBtn.title = qp.path;
-        qBtn.onclick = () => loadDir(qp.path);
-        quickRow.appendChild(qBtn);
-      }
-
-      const dirs = data.dirs || [];
-      if (!dirs.length) {
-        const emptyEl = document.createElement("div");
-        emptyEl.style.padding = "18px 8px"; emptyEl.style.color = "#8b949e"; emptyEl.style.textAlign = "center";
-        emptyEl.textContent = tr("dirEmpty");
-        listBox.appendChild(emptyEl);
-      } else {
-        for (const d of dirs) {
-          const item = document.createElement("button");
-          item.type = "button";
-          item.textContent = `📁 ${d.name}`;
-          Object.assign(item.style, {
-            textAlign: "left", background: "transparent", border: "1px solid transparent",
-            borderRadius: "6px", padding: "6px 10px", color: "#c9d1d9",
-            cursor: "pointer", fontSize: "12.5px", width: "100%",
-          });
-          item.onmouseenter = () => { item.style.background = "#21262d"; };
-          item.onmouseleave = () => { item.style.background = "transparent"; };
-          item.onclick = () => loadDir(d.path);
-          listBox.appendChild(item);
-        }
-      }
-    } catch (err) {
-      const errEl = document.createElement("div");
-      errEl.style.padding = "12px"; errEl.style.color = "#f85149";
-      errEl.textContent = `${tr("dirLoadErr")}: ${err.message}`;
-      listBox.appendChild(errEl);
-    }
-  };
-
-  upBtn.onclick = () => { if (parentPath) loadDir(parentPath); };
-  rootBtn.onclick = () => loadDir("__ROOTS__");
-  curInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      loadDir(curInput.value.trim());
-    }
-  });
-  newDirBtn.onclick = async () => {
-    const name = newNameIn.value.trim();
-    if (!name || !currentPath) return;
-    newDirBtn.disabled = true;
-    try {
-      const resp = await api.fetchApi("/prompt_history/mkdir", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ parent: currentPath, name }),
-      });
-      const data = await resp.json();
-      if (!resp.ok || !data.ok) {
-        showToast(`${tr("dirMkdirErr")}: ${data.error || resp.status}`, true);
-        return;
-      }
-      newNameIn.value = "";
-      await loadDir(data.path || currentPath);
-    } catch (err) {
-      showToast(`${tr("dirMkdirErr")}: ${err.message}`, true);
-    } finally {
-      newDirBtn.disabled = false;
-    }
-  };
-  newNameIn.addEventListener("keydown", (e) => { if (e.key === "Enter") newDirBtn.click(); });
-  selectBtn.onclick = () => {
-    if (currentPath && !isRoots) {
-      onSelect(currentPath);
-      close();
-    }
-  };
-
-  backdrop.appendChild(dlg);
-  document.body.appendChild(backdrop);
-  loadDir(initialPath || "");
-}
-
 class PromptHistoryPanel {
   constructor() {
     this.lang = getSavedLang();
@@ -1239,17 +1023,8 @@ class PromptHistoryPanel {
     gStorage.appendChild(this.lblSettingsStorage);
     this.settingsDirInput = el("input", "ph-input ph-search");
     this.settingsDirInput.type = "text";
-    this.settingsDirInput.placeholder = t(this.lang, "storageDirPh");
+    this.settingsDirInput.placeholder = "历史记录目录（如 F:\\ComfyHistory 或 /content/drive/MyDrive/ComfyUI_Colab/prompt_history）";
     gStorage.appendChild(this.settingsDirInput);
-
-    this.browseDirBtn = el("button", "ph-btn", t(this.lang, "browseDirBtn"));
-    this.browseDirBtn.type = "button";
-    this.browseDirBtn.addEventListener("click", () => {
-      openFolderPicker(this.settingsDirInput.value.trim(), this.lang, (picked) => {
-        this.settingsDirInput.value = picked;
-      });
-    });
-    gStorage.appendChild(this.browseDirBtn);
 
     const migrateLabel = el("label", "ph-btn");
     migrateLabel.style.display = "inline-flex";
@@ -1535,8 +1310,6 @@ class PromptHistoryPanel {
       }
     }
     if (this.lblSettingsStorage) this.lblSettingsStorage.textContent = tr("settingsStorage");
-    if (this.settingsDirInput) this.settingsDirInput.placeholder = tr("storageDirPh");
-    if (this.browseDirBtn) this.browseDirBtn.textContent = tr("browseDirBtn");
     if (this.lblSettingsCleanup) this.lblSettingsCleanup.textContent = tr("settingsCleanup");
     if (this.lblSettingsThumb) this.lblSettingsThumb.textContent = tr("settingsThumb");
     if (this.lblSettingsGeneral) this.lblSettingsGeneral.textContent = tr("settingsGeneral");
@@ -2649,6 +2422,6 @@ app.registerExtension({
         panel.loadList?.();
       }
     });
-    console.log(`[ComfyUI-PromptHistory v1.18.0] 前端已加载（点击右下角蓝色「历史记录」或按 ${getHotkeySetting()}）`);
+    console.log(`[ComfyUI-PromptHistory v1.17.5] 前端已加载（点击右下角蓝色「历史记录」或按 ${getHotkeySetting()}）`);
   },
 });
